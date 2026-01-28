@@ -22,6 +22,7 @@ const AdminPanel = () => {
     const [filtroFecha, setFiltroFecha] = useState('');
     const [pedidosPendientes, setPedidosPendientes] = useState([]);
     const [categorias, setCategorias] = useState([]);
+    const [medidas, setMedidas] = useState([]);
 
     // --- ESTADOS PARA GESTIÓN DE VENTA ---
     const [modalVenta, setModalVenta] = useState(null);
@@ -29,9 +30,23 @@ const AdminPanel = () => {
 
     // Estado para el formulario de inventario
     const [nuevoProd, setNuevoProd] = useState({
-        name: '', description: '', unit_measure: 'kg',
+        name: '', description: '', unit_measure: '',
         purchase_price: '', sale_price: '', category: ''
     });
+
+    // Estado para crear usuario
+    const [nuevoUsuario, setNuevoUsuario] = useState({
+        username: '', password: '', role: 'vendedor'
+    });
+    const [usuarios, setUsuarios] = useState([]);
+
+    // Estados para estadísticas
+    const [estadisticas, setEstadisticas] = useState(null);
+    const [estadisticasProductos, setEstadisticasProductos] = useState([]);
+    const [periodoEstadistica, setPeriodoEstadistica] = useState('hoy');
+
+    // Estado para editar producto
+    const [editandoProducto, setEditandoProducto] = useState(null);
 
     const cargarDatos = async () => {
         setLoading(true);
@@ -57,7 +72,19 @@ const AdminPanel = () => {
         }
     };
 
-    useEffect(() => { cargarDatos(); }, [filtroFecha]);
+    useEffect(() => { 
+        cargarDatos();
+        cargarMedidas();
+    }, [filtroFecha]);
+
+    const cargarMedidas = async () => {
+        try {
+            const res = await api.get('/presentaciones/medidas');
+            setMedidas(res.data);
+        } catch (err) {
+            console.error("Error cargando medidas:", err);
+        }
+    };
 
     // Polling cada 30 segundos para verificar nuevos pedidos
     useEffect(() => {
@@ -66,6 +93,15 @@ const AdminPanel = () => {
         }, 30000);
         return () => clearInterval(interval);
     }, [filtroFecha]);
+
+    // Cargar usuarios cuando se abre la pestaña
+    useEffect(() => {
+        if (activeTab === 'usuarios') {
+            cargarUsuarios();
+        } else if (activeTab === 'estadisticas') {
+            cargarEstadisticas();
+        }
+    }, [activeTab, periodoEstadistica]);
 
     // --- LÓGICA DE GESTIÓN DE PEDIDOS ---
     const abrirDetalleVenta = (venta) => {
@@ -152,10 +188,76 @@ const AdminPanel = () => {
         e.preventDefault();
         try {
             await api.post('/productos/', nuevoProd);
-            setNuevoProd({ name: '', description: '', unit_measure: 'kg', purchase_price: '', sale_price: '', category: '' });
+            setNuevoProd({ name: '', description: '', unit_measure: '', purchase_price: '', sale_price: '', category: '' });
             cargarDatos();
             alert("✅ Producto guardado correctamente");
         } catch (error) { alert("❌ Error al guardar producto"); }
+    };
+
+    const abrirEditarProducto = (producto) => {
+        setEditandoProducto({ ...producto });
+    };
+
+    const guardarEdicionProducto = async (e) => {
+        e.preventDefault();
+        if (!editandoProducto.id) return;
+        try {
+            await api.patch(`/productos/${editandoProducto.id}`, {
+                name: editandoProducto.name,
+                description: editandoProducto.description,
+                category: editandoProducto.category,
+                purchase_price: parseFloat(editandoProducto.purchase_price),
+                sale_price: parseFloat(editandoProducto.sale_price)
+            });
+            setEditandoProducto(null);
+            cargarDatos();
+            alert("✅ Producto actualizado correctamente");
+        } catch (error) {
+            console.error(error);
+            alert("❌ Error al actualizar producto");
+        }
+    };
+
+    const crearUsuario = async (e) => {
+        e.preventDefault();
+        if (!nuevoUsuario.username || !nuevoUsuario.password) {
+            alert("❌ Usuario y contraseña son requeridos");
+            return;
+        }
+        try {
+            await api.post('/auth/register', {
+                username: nuevoUsuario.username,
+                password: nuevoUsuario.password,
+                role: nuevoUsuario.role
+            });
+            setNuevoUsuario({ username: '', password: '', role: 'vendedor' });
+            cargarUsuarios();
+            alert("✅ Usuario creado correctamente");
+        } catch (error) { 
+            alert("❌ Error al crear usuario: " + (error.response?.data?.detail || error.message)); 
+        }
+    };
+
+    const cargarUsuarios = async () => {
+        try {
+            const res = await api.get('/auth/usuarios');
+            setUsuarios(res.data);
+        } catch (err) {
+            console.error("Error cargando usuarios:", err);
+        }
+    };
+
+    const cargarEstadisticas = async () => {
+        try {
+            const [resResumen, resProductos] = await Promise.all([
+                api.get('/ventas/estadisticas/resumen', { params: { periodo: periodoEstadistica } }),
+                api.get('/ventas/estadisticas/por-producto', { params: { periodo: periodoEstadistica } })
+            ]);
+            setEstadisticas(resResumen.data);
+            setEstadisticasProductos(resProductos.data);
+        } catch (err) {
+            console.error("Error cargando estadísticas:", err);
+        }
     };
 
     const sumarStock = async (prodId) => {
@@ -303,6 +405,83 @@ const AdminPanel = () => {
                 </div>
             )}
 
+            {/* MODAL DE EDITAR PRODUCTO */}
+            {editandoProducto && (
+                <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-[100] flex items-center justify-center p-4">
+                    <div className="bg-white w-full max-w-2xl rounded-[2.5rem] shadow-2xl overflow-hidden animate-in zoom-in duration-300">
+                        <div className="p-6 border-b flex justify-between items-center bg-slate-50">
+                            <h2 className="text-xl font-black text-slate-900">Editar Producto: {editandoProducto.name}</h2>
+                            <button onClick={() => setEditandoProducto(null)} className="p-2 hover:bg-slate-200 rounded-full transition-colors"><X size={20} /></button>
+                        </div>
+                        <form onSubmit={guardarEdicionProducto} className="p-6 space-y-6">
+                            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                                <div className="space-y-1">
+                                    <label className="text-[10px] font-black text-slate-400 uppercase ml-1">Nombre</label>
+                                    <input 
+                                        type="text" 
+                                        className="w-full p-4 bg-slate-50 rounded-2xl border-none outline-none font-medium focus:ring-2 focus:ring-blue-500"
+                                        value={editandoProducto.name}
+                                        onChange={e => setEditandoProducto({ ...editandoProducto, name: e.target.value })}
+                                    />
+                                </div>
+                                <div className="space-y-1">
+                                    <label className="text-[10px] font-black text-slate-400 uppercase ml-1">Categoría</label>
+                                    <input 
+                                        type="text" 
+                                        className="w-full p-4 bg-slate-50 rounded-2xl border-none outline-none font-medium focus:ring-2 focus:ring-blue-500"
+                                        value={editandoProducto.category}
+                                        onChange={e => setEditandoProducto({ ...editandoProducto, category: e.target.value })}
+                                    />
+                                </div>
+                                <div className="space-y-1">
+                                    <label className="text-[10px] font-black text-slate-400 uppercase ml-1">Precio Compra</label>
+                                    <input 
+                                        type="number" 
+                                        step="0.01"
+                                        className="w-full p-4 bg-slate-50 rounded-2xl border-none outline-none font-black text-red-400 focus:ring-2 focus:ring-red-500"
+                                        value={editandoProducto.purchase_price}
+                                        onChange={e => setEditandoProducto({ ...editandoProducto, purchase_price: e.target.value })}
+                                    />
+                                </div>
+                                <div className="space-y-1">
+                                    <label className="text-[10px] font-black text-slate-400 uppercase ml-1">Precio Venta</label>
+                                    <input 
+                                        type="number" 
+                                        step="0.01"
+                                        className="w-full p-4 bg-slate-50 rounded-2xl border-none outline-none font-black text-blue-600 focus:ring-2 focus:ring-blue-500"
+                                        value={editandoProducto.sale_price}
+                                        onChange={e => setEditandoProducto({ ...editandoProducto, sale_price: e.target.value })}
+                                    />
+                                </div>
+                            </div>
+                            <div className="space-y-1">
+                                <label className="text-[10px] font-black text-slate-400 uppercase ml-1">Descripción</label>
+                                <textarea 
+                                    className="w-full p-4 bg-slate-50 rounded-2xl border-none outline-none font-medium min-h-[80px] resize-none focus:ring-2 focus:ring-blue-500"
+                                    value={editandoProducto.description}
+                                    onChange={e => setEditandoProducto({ ...editandoProducto, description: e.target.value })}
+                                />
+                            </div>
+                            <div className="flex gap-4">
+                                <button 
+                                    type="submit"
+                                    className="flex-1 bg-blue-600 text-white py-3 rounded-2xl font-black shadow-lg hover:bg-blue-700 transition-all flex justify-center items-center gap-2"
+                                >
+                                    <CheckCircle size={20} /> Guardar Cambios
+                                </button>
+                                <button 
+                                    type="button"
+                                    onClick={() => setEditandoProducto(null)}
+                                    className="flex-1 bg-slate-100 text-slate-600 py-3 rounded-2xl font-black hover:bg-slate-200 transition-all"
+                                >
+                                    Cancelar
+                                </button>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+            )}
+
             {/* HEADER */}
             <header className="bg-white/80 backdrop-blur-md border-b border-slate-200 p-4 flex justify-between items-center sticky top-0 z-50">
                 <div className="flex items-center gap-3">
@@ -312,6 +491,8 @@ const AdminPanel = () => {
                 <div className="flex bg-slate-100 p-1 rounded-2xl border border-slate-200">
                     <button onClick={() => setActiveTab('inventario')} className={`px-6 py-2 rounded-xl font-bold flex items-center gap-2 transition-all ${activeTab === 'inventario' ? 'bg-white shadow-sm text-blue-600' : 'text-slate-500'}`}><LayoutDashboard size={18} /> Inventario</button>
                     <button onClick={() => setActiveTab('vendedor')} className={`px-6 py-2 rounded-xl font-bold flex items-center gap-2 transition-all ${activeTab === 'vendedor' ? 'bg-white shadow-sm text-blue-600' : 'text-slate-500'}`}><ShoppingCart size={18} /> Punto de Venta</button>
+                    <button onClick={() => setActiveTab('usuarios')} className={`px-6 py-2 rounded-xl font-bold flex items-center gap-2 transition-all ${activeTab === 'usuarios' ? 'bg-white shadow-sm text-blue-600' : 'text-slate-500'}`}><User size={18} /> Usuarios</button>
+                    <button onClick={() => setActiveTab('estadisticas')} className={`px-6 py-2 rounded-xl font-bold flex items-center gap-2 transition-all ${activeTab === 'estadisticas' ? 'bg-white shadow-sm text-blue-600' : 'text-slate-500'}`}><LayoutDashboard size={18} /> Estadísticas</button>
                 </div>
                 <div className="flex items-center gap-3">
                     {pedidosPendientes.length > 0 && (
@@ -487,6 +668,144 @@ const AdminPanel = () => {
                             </div>
                         </section>
                     </div>
+                ) : activeTab === 'usuarios' ? (
+                    /* SECCIÓN DE USUARIOS */
+                    <div className="space-y-6 animate-in fade-in duration-500">
+                        <section className="bg-white p-8 rounded-[2rem] shadow-sm border border-slate-100">
+                            <h2 className="text-xl font-black mb-6 flex items-center gap-2 text-slate-800"><PlusCircle className="text-blue-600" /> Crear Usuario</h2>
+                            <form onSubmit={crearUsuario} className="grid grid-cols-1 md:grid-cols-3 gap-6">
+                                <div className="space-y-1">
+                                    <label className="text-[10px] font-black text-slate-400 uppercase ml-1">Usuario</label>
+                                    <input required className="w-full p-4 bg-slate-50 rounded-2xl border-none outline-none font-medium focus:ring-2 focus:ring-blue-500"
+                                        value={nuevoUsuario.username} onChange={e => setNuevoUsuario({ ...nuevoUsuario, username: e.target.value })} placeholder="Ej: juan_vendedor" />
+                                </div>
+                                <div className="space-y-1">
+                                    <label className="text-[10px] font-black text-slate-400 uppercase ml-1">Contraseña</label>
+                                    <input required type="password" className="w-full p-4 bg-slate-50 rounded-2xl border-none outline-none font-medium focus:ring-2 focus:ring-blue-500"
+                                        value={nuevoUsuario.password} onChange={e => setNuevoUsuario({ ...nuevoUsuario, password: e.target.value })} placeholder="•••••••" />
+                                </div>
+                                <div className="space-y-1">
+                                    <label className="text-[10px] font-black text-slate-400 uppercase ml-1">Rol</label>
+                                    <select required className="w-full p-4 bg-slate-50 rounded-2xl border-none outline-none font-bold focus:ring-2 focus:ring-blue-500"
+                                        value={nuevoUsuario.role} onChange={e => setNuevoUsuario({ ...nuevoUsuario, role: e.target.value })}>
+                                        <option value="vendedor">Vendedor</option>
+                                        <option value="admin">Administrador</option>
+                                    </select>
+                                </div>
+                                <div className="flex items-end">
+                                    <button className="w-full bg-blue-600 text-white py-4 rounded-2xl font-black shadow-lg flex justify-center items-center gap-2 hover:bg-blue-700 transition-all">
+                                        <Plus size={20} /> Crear Usuario
+                                    </button>
+                                </div>
+                            </form>
+                        </section>
+
+                        <section className="bg-white p-8 rounded-[2rem] shadow-sm border border-slate-100">
+                            <h2 className="text-xl font-black mb-6 flex items-center gap-2 text-slate-800"><User size={20} className="text-blue-600" /> Usuarios Registrados</h2>
+                            <div className="overflow-x-auto">
+                                <table className="w-full text-sm">
+                                    <thead>
+                                        <tr className="border-b-2 border-slate-200">
+                                            <th className="text-left py-3 px-4 font-black text-slate-600">Usuario</th>
+                                            <th className="text-left py-3 px-4 font-black text-slate-600">Rol</th>
+                                            <th className="text-left py-3 px-4 font-black text-slate-600">Estado</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        {usuarios.map((user, idx) => (
+                                            <tr key={idx} className="border-b border-slate-100 hover:bg-slate-50">
+                                                <td className="py-3 px-4 font-medium text-slate-900">{user.username}</td>
+                                                <td className="py-3 px-4">
+                                                    <span className={`px-3 py-1 rounded-full text-xs font-bold ${user.role === 'admin' ? 'bg-red-100 text-red-700' : 'bg-blue-100 text-blue-700'}`}>
+                                                        {user.role === 'admin' ? '👑 Admin' : '🛍️ Vendedor'}
+                                                    </span>
+                                                </td>
+                                                <td className="py-3 px-4">
+                                                    <span className="px-3 py-1 rounded-full text-xs font-bold bg-green-100 text-green-700">Activo</span>
+                                                </td>
+                                            </tr>
+                                        ))}
+                                    </tbody>
+                                </table>
+                            </div>
+                        </section>
+                    </div>
+                ) : activeTab === 'estadisticas' ? (
+                    /* SECCIÓN DE ESTADÍSTICAS */
+                    <div className="space-y-6 animate-in fade-in duration-500">
+                        <section className="bg-white p-8 rounded-[2rem] shadow-sm border border-slate-100">
+                            <div className="flex items-center justify-between mb-8">
+                                <h2 className="text-xl font-black flex items-center gap-2 text-slate-800"><LayoutDashboard className="text-blue-600" /> Estadísticas de Ventas</h2>
+                                <div className="flex gap-4 items-center">
+                                    <select 
+                                        value={periodoEstadistica} 
+                                        onChange={(e) => setPeriodoEstadistica(e.target.value)}
+                                        className="px-4 py-2 bg-slate-50 rounded-lg border border-slate-200 font-bold text-slate-700"
+                                    >
+                                        <option value="hoy">Hoy</option>
+                                        <option value="semana">Esta Semana</option>
+                                        <option value="mes">Este Mes</option>
+                                        <option value="todo">Todo</option>
+                                    </select>
+                                    <button 
+                                        onClick={cargarEstadisticas}
+                                        className="bg-blue-600 text-white px-6 py-2 rounded-lg font-bold hover:bg-blue-700 transition-all flex items-center gap-2"
+                                    >
+                                        <RefreshCw size={18} /> Actualizar
+                                    </button>
+                                </div>
+                            </div>
+
+                            {estadisticas && (
+                                <div className="grid grid-cols-1 md:grid-cols-4 gap-6">
+                                    <div className="bg-gradient-to-br from-blue-50 to-blue-100 p-6 rounded-2xl border border-blue-200">
+                                        <p className="text-sm font-bold text-blue-600 uppercase tracking-wide">Pedidos</p>
+                                        <p className="text-4xl font-black text-blue-900 mt-2">{estadisticas.total_pedidos}</p>
+                                    </div>
+                                    <div className="bg-gradient-to-br from-emerald-50 to-emerald-100 p-6 rounded-2xl border border-emerald-200">
+                                        <p className="text-sm font-bold text-emerald-600 uppercase tracking-wide">Total Vendido</p>
+                                        <p className="text-4xl font-black text-emerald-900 mt-2">${estadisticas.total_vendido?.toFixed(2) || '0.00'}</p>
+                                    </div>
+                                    <div className="bg-gradient-to-br from-purple-50 to-purple-100 p-6 rounded-2xl border border-purple-200">
+                                        <p className="text-sm font-bold text-purple-600 uppercase tracking-wide">Promedio por Pedido</p>
+                                        <p className="text-4xl font-black text-purple-900 mt-2">${estadisticas.promedio_pedido?.toFixed(2) || '0.00'}</p>
+                                    </div>
+                                    <div className="bg-gradient-to-br from-orange-50 to-orange-100 p-6 rounded-2xl border border-orange-200">
+                                        <p className="text-sm font-bold text-orange-600 uppercase tracking-wide">Período</p>
+                                        <p className="text-2xl font-black text-orange-900 mt-2 capitalize">{estadisticas.periodo}</p>
+                                    </div>
+                                </div>
+                            )}
+                        </section>
+
+                        {estadisticasProductos.length > 0 && (
+                            <section className="bg-white p-8 rounded-[2rem] shadow-sm border border-slate-100">
+                                <h2 className="text-xl font-black mb-6 flex items-center gap-2 text-slate-800"><Package className="text-blue-600" /> Productos Más Vendidos</h2>
+                                <div className="overflow-x-auto">
+                                    <table className="w-full text-sm">
+                                        <thead>
+                                            <tr className="border-b-2 border-slate-200">
+                                                <th className="text-left py-3 px-4 font-black text-slate-600">Producto</th>
+                                                <th className="text-right py-3 px-4 font-black text-slate-600">Transacciones</th>
+                                                <th className="text-right py-3 px-4 font-black text-slate-600">Unidades</th>
+                                                <th className="text-right py-3 px-4 font-black text-slate-600">Ingresos</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            {estadisticasProductos.map((prod, idx) => (
+                                                <tr key={idx} className="border-b border-slate-100 hover:bg-slate-50">
+                                                    <td className="py-3 px-4 font-medium text-slate-900">{prod.producto}</td>
+                                                    <td className="py-3 px-4 text-right text-slate-700">{prod.cantidad_transacciones}</td>
+                                                    <td className="py-3 px-4 text-right text-slate-700">{prod.unidades_totales}</td>
+                                                    <td className="py-3 px-4 text-right font-bold text-emerald-600">${prod.ingresos?.toFixed(2) || '0.00'}</td>
+                                                </tr>
+                                            ))}
+                                        </tbody>
+                                    </table>
+                                </div>
+                            </section>
+                        )}
+                    </div>
                 ) : (
                     /* SECCIÓN DE INVENTARIO */
                     <div className="space-y-6 animate-in fade-in duration-500">
@@ -505,10 +824,14 @@ const AdminPanel = () => {
                                 </div>
                                 <div className="space-y-1">
                                     <label className="text-[10px] font-black text-slate-400 uppercase ml-1">Medida</label>
-                                    <select className="w-full p-4 bg-slate-50 rounded-2xl border-none outline-none font-bold focus:ring-2 focus:ring-blue-500"
+                                    <select required className="w-full p-4 bg-slate-50 rounded-2xl border-none outline-none font-bold focus:ring-2 focus:ring-blue-500"
                                         value={nuevoProd.unit_measure} onChange={e => setNuevoProd({ ...nuevoProd, unit_measure: e.target.value })}>
-                                        <option value="kg">Kilo (kg)</option>
-                                        <option value="unidad">Unidad</option>
+                                        <option value="">Seleccionar medida...</option>
+                                        {medidas.map(m => (
+                                            <option key={m.id} value={m.id.toString()}>
+                                                {m.name} ({m.abbreviation})
+                                            </option>
+                                        ))}
                                     </select>
                                 </div>
                                 <div className="md:col-span-3 space-y-1">
@@ -571,6 +894,7 @@ const AdminPanel = () => {
                                                             <input type="number" id={`input-stock-${p.id}`} className="w-10 bg-transparent text-center font-bold text-sm outline-none" placeholder="+" />
                                                             <button onClick={() => sumarStock(p.id)} className="bg-white p-1 shadow-sm rounded-lg text-blue-600 hover:bg-blue-600 hover:text-white transition-all"><Plus size={16} /></button>
                                                         </div>
+                                                        <button onClick={() => abrirEditarProducto(p)} className="p-2 text-slate-300 hover:text-blue-600 transition-colors"><Edit3 size={20} /></button>
                                                         <button className="p-2 text-slate-200 hover:text-red-500"><Trash2 size={20} /></button>
                                                     </div>
                                                 </td>

@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import api from '../api/axios';
-import { ShoppingCart, X, Package } from 'lucide-react';
+import { ShoppingCart, X, Package, AlertCircle, Loader } from 'lucide-react';
 
 const CheckoutModal = ({ carrito, total, alCerrar, onPedidoEnviado }) => {
   const [datos, setDatos] = useState({
@@ -9,24 +9,44 @@ const CheckoutModal = ({ carrito, total, alCerrar, onPedidoEnviado }) => {
     direccion: '',
     observacion: ''
   });
+  const [error, setError] = useState('');
+  const [loading, setLoading] = useState(false);
 
   const handleChange = (e) => {
     setDatos({ ...datos, [e.target.name]: e.target.value });
+    setError('');
+  };
+
+  const validarFormulario = () => {
+    if (!datos.nombre.trim()) return 'El nombre es requerido';
+    if (!datos.telefono.trim()) return 'El teléfono es requerido';
+    if (datos.telefono.length < 7) return 'El teléfono debe tener al menos 7 dígitos';
+    if (!datos.direccion.trim()) return 'La dirección es requerida';
+    if (carrito.length === 0) return 'El carrito está vacío';
+    return '';
   };
 
   const enviarPedido = async (e) => {
     e.preventDefault();
 
+    const validationError = validarFormulario();
+    if (validationError) {
+      setError(validationError);
+      return;
+    }
+
+    setLoading(true);
+
     try {
-      // 1. Mapear el carrito al formato que espera el Backend (SaleItemSchema)
       const itemsFormateados = carrito.map(p => ({
-        product_id: p.id,           // Coincide con schema
-        product_name: p.name,       // Coincide con schema
-        quantity: p.cantidad,       // Coincide con schema
-        price_at_time: p.sale_price // Coincide con schema
+        product_id: p.product_id,
+        presentation_id: p.presentation_id,
+        product_name: p.product_name,
+        presentation_description: p.presentation_description,
+        quantity: p.quantity,
+        price_at_time: p.price_at_time
       }));
 
-      // 2. Guardar registro en el Backend enviando el objeto completo
       await api.post('/ventas/pedido-nuevo', {
         client_name: datos.nombre,
         client_phone: datos.telefono,
@@ -36,94 +56,165 @@ const CheckoutModal = ({ carrito, total, alCerrar, onPedidoEnviado }) => {
         items: itemsFormateados
       });
 
-      alert("✅ Pedido registrado correctamente. Será gestionado desde el panel.");
-      
-      // Limpiar el carrito si se proporciona la función
+      // Éxito
       if (onPedidoEnviado) {
         onPedidoEnviado();
       }
-      
-      alCerrar();
 
+      alCerrar();
     } catch (error) {
-      console.error("Error al enviar pedido:", error.response?.data || error.message);
-      alert("Error al procesar el pedido. Verifica que los datos estén completos.");
+      const errorMsg = error.response?.data?.detail || 'Error al procesar el pedido';
+      setError(errorMsg);
+    } finally {
+      setLoading(false);
     }
   };
 
   return (
     <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">
-      <div className="bg-white rounded-2xl p-6 w-full max-w-2xl shadow-2xl max-h-[90vh] overflow-y-auto">
+      <div className="bg-white rounded-3xl p-8 w-full max-w-2xl shadow-2xl max-h-[90vh] overflow-y-auto border border-slate-100">
+
+        {/* Header */}
         <div className="flex justify-between items-center mb-6">
-          <h2 className="text-xl font-bold text-slate-800 flex items-center gap-2">
-            <ShoppingCart className="text-green-600" size={24} />
+          <h2 className="text-2xl font-black text-slate-900 flex items-center gap-3">
+            <div className="bg-green-100 p-2 rounded-xl">
+              <ShoppingCart className="text-green-600" size={24} />
+            </div>
             Finalizar Pedido
           </h2>
-          <button onClick={alCerrar} className="p-2 hover:bg-slate-100 rounded-full transition-colors">
+          <button
+            onClick={alCerrar}
+            className="p-2 hover:bg-slate-100 rounded-full transition-colors"
+            disabled={loading}
+          >
             <X size={20} className="text-slate-400" />
           </button>
         </div>
 
+        {/* Error Alert */}
+        {error && (
+          <div className="bg-red-50 border border-red-200 rounded-2xl p-4 mb-6 flex items-start gap-3">
+            <AlertCircle className="text-red-600 flex-shrink-0 mt-0.5" size={20} />
+            <p className="font-bold text-red-900 text-sm">{error}</p>
+          </div>
+        )}
+
         {/* Resumen del Pedido */}
-        <div className="bg-slate-50 rounded-xl p-4 mb-6 border border-slate-200">
-          <h3 className="font-bold text-slate-700 mb-3 flex items-center gap-2">
-            <Package size={18} />
-            Resumen del Pedido
+        <div className="bg-slate-50 rounded-2xl p-5 mb-6 border border-slate-200">
+          <h3 className="font-black text-slate-900 mb-4 flex items-center gap-2">
+            <Package size={20} />
+            Resumen del Pedido ({carrito.length} línea{carrito.length !== 1 ? 's' : ''})
           </h3>
           <div className="space-y-2 max-h-48 overflow-y-auto">
-            {carrito.length === 0 ? (
-              <p className="text-slate-400 text-sm">No hay productos en el carrito</p>
-            ) : (
-              carrito.map(item => (
-                <div key={item.id} className="flex justify-between items-center bg-white p-3 rounded-lg">
-                  <div className="flex-1">
-                    <p className="font-bold text-slate-800 text-sm">{item.name}</p>
-                    <p className="text-xs text-slate-500">
-                      {item.cantidad} {item.unit_measure || 'unidad'} × ${item.sale_price.toLocaleString()}
-                    </p>
-                  </div>
-                  <p className="font-black text-green-600">
-                    ${(item.sale_price * item.cantidad).toLocaleString()}
+            {carrito.map((item, idx) => (
+              <div key={idx} className="flex justify-between items-center bg-white p-3 rounded-xl hover:bg-slate-100 transition-colors">
+                <div className="flex-1">
+                  <p className="font-bold text-slate-900">{item.product_name}</p>
+                  <p className="text-xs text-slate-600 font-medium">{item.presentation_description}</p>
+                  <p className="text-xs text-slate-500">
+                    {item.quantity} × $
+                    {(item.price_at_time ?? 0).toLocaleString()}
                   </p>
                 </div>
-              ))
-            )}
+                <p className="font-black text-green-600">
+                  ${(item.price_at_time * item.quantity).toLocaleString()}
+                </p>
+              </div>
+            ))}
           </div>
           <div className="mt-4 pt-4 border-t border-slate-200 flex justify-between items-center">
-            <span className="font-bold text-slate-600">Total:</span>
-            <span className="text-2xl font-black text-green-600">
+            <span className="font-black text-slate-900">Total:</span>
+            <span className="text-3xl font-black text-green-600">
               ${total.toLocaleString(undefined, { minimumFractionDigits: 2 })}
             </span>
           </div>
         </div>
 
+        {/* Formulario */}
         <form onSubmit={enviarPedido} className="space-y-4">
           <div>
-            <label className="text-xs font-bold text-slate-500 uppercase ml-1">Nombre Completo</label>
-            <input required name="nombre" placeholder="Ej: Juan Pérez" className="w-full border border-slate-200 p-2.5 rounded-xl focus:ring-2 focus:ring-green-500 outline-none" onChange={handleChange} />
+            <label className="text-xs font-black text-slate-500 uppercase ml-1 block mb-2">
+              Nombre Completo *
+            </label>
+            <input
+              required
+              name="nombre"
+              placeholder="Ej: Juan Pérez"
+              value={datos.nombre}
+              onChange={handleChange}
+              disabled={loading}
+              className="w-full border-2 border-slate-200 p-3 rounded-xl focus:ring-2 focus:ring-green-500 focus:border-green-500 outline-none transition-all disabled:bg-slate-50 font-medium"
+            />
           </div>
 
           <div>
-            <label className="text-xs font-bold text-slate-500 uppercase ml-1">WhatsApp</label>
-            <input required name="telefono" placeholder="Ej: 3001234567" className="w-full border border-slate-200 p-2.5 rounded-xl focus:ring-2 focus:ring-green-500 outline-none" onChange={handleChange} />
+            <label className="text-xs font-black text-slate-500 uppercase ml-1 block mb-2">
+              WhatsApp *
+            </label>
+            <input
+              required
+              name="telefono"
+              type="tel"
+              placeholder="Ej: 3001234567"
+              value={datos.telefono}
+              onChange={handleChange}
+              disabled={loading}
+              className="w-full border-2 border-slate-200 p-3 rounded-xl focus:ring-2 focus:ring-green-500 focus:border-green-500 outline-none transition-all disabled:bg-slate-50 font-medium"
+            />
           </div>
 
           <div>
-            <label className="text-xs font-bold text-slate-500 uppercase ml-1">Dirección de Entrega</label>
-            <input required name="direccion" placeholder="Barrio, Calle y Número" className="w-full border border-slate-200 p-2.5 rounded-xl focus:ring-2 focus:ring-green-500 outline-none" onChange={handleChange} />
+            <label className="text-xs font-black text-slate-500 uppercase ml-1 block mb-2">
+              Dirección de Entrega *
+            </label>
+            <input
+              required
+              name="direccion"
+              placeholder="Barrio, Calle y Número"
+              value={datos.direccion}
+              onChange={handleChange}
+              disabled={loading}
+              className="w-full border-2 border-slate-200 p-3 rounded-xl focus:ring-2 focus:ring-green-500 focus:border-green-500 outline-none transition-all disabled:bg-slate-50 font-medium"
+            />
           </div>
 
           <div>
-            <label className="text-xs font-bold text-slate-500 uppercase ml-1">Observaciones (Opcional)</label>
-            <textarea name="observacion" placeholder="Apto, torre, indicaciones extra..." className="w-full border border-slate-200 p-2.5 rounded-xl focus:ring-2 focus:ring-green-500 outline-none h-20" onChange={handleChange} />
+            <label className="text-xs font-black text-slate-500 uppercase ml-1 block mb-2">
+              Observaciones (Opcional)
+            </label>
+            <textarea
+              name="observacion"
+              placeholder="Apto, torre, indicaciones extra..."
+              value={datos.observacion}
+              onChange={handleChange}
+              disabled={loading}
+              className="w-full border-2 border-slate-200 p-3 rounded-xl focus:ring-2 focus:ring-green-500 focus:border-green-500 outline-none transition-all disabled:bg-slate-50 h-20 font-medium resize-none"
+            />
           </div>
 
+          {/* Botones */}
           <div className="pt-4 flex gap-3">
-            <button type="button" onClick={alCerrar} className="flex-1 bg-slate-100 text-slate-600 py-3 rounded-xl font-bold hover:bg-slate-200 transition-colors">
+            <button
+              type="button"
+              onClick={alCerrar}
+              disabled={loading}
+              className="flex-1 bg-slate-100 hover:bg-slate-200 disabled:bg-slate-50 text-slate-700 font-bold py-3 rounded-xl transition-colors disabled:cursor-not-allowed"
+            >
               Cancelar
             </button>
-            <button type="submit" className="flex-1 bg-green-600 text-white py-3 rounded-xl font-bold hover:bg-green-700 transition-transform active:scale-95 shadow-lg shadow-green-200">
-              Confirmar Pedido
+            <button
+              type="submit"
+              disabled={loading}
+              className="flex-1 bg-green-600 hover:bg-green-700 disabled:bg-slate-400 text-white font-black py-3 rounded-xl transition-all transform hover:scale-105 active:scale-95 shadow-lg shadow-green-200 disabled:cursor-not-allowed flex items-center justify-center gap-2"
+            >
+              {loading ? (
+                <>
+                  <Loader size={20} className="animate-spin" />
+                  Procesando...
+                </>
+              ) : (
+                'Confirmar Pedido'
+              )}
             </button>
           </div>
         </form>

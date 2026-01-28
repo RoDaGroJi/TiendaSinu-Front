@@ -1,10 +1,11 @@
 import React, { useState, useEffect } from 'react';
 import api from '../api/axios';
-import { ShoppingCart, CheckCircle, Search, Trash2, Plus, Minus, Clock, Package, LogOut, User, Bell, X, Edit3, Eye } from 'lucide-react';
+import { ShoppingCart, CheckCircle, Search, Trash2, Plus, Minus, Clock, Package, LogOut, User, Bell, X, Edit3, Eye, LayoutDashboard, RefreshCw } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 
 const VendedorPanel = () => {
   const navigate = useNavigate();
+  const [activeTab, setActiveTab] = useState('punto-venta');
   const [productos, setProductos] = useState([]);
   const [carrito, setCarrito] = useState([]);
   const [filtro, setFiltro] = useState('');
@@ -15,6 +16,9 @@ const VendedorPanel = () => {
   const [modalVenta, setModalVenta] = useState(null);
   const [itemsGestion, setItemsGestion] = useState([]);
   const [categorias, setCategorias] = useState([]);
+  
+  // Estados para estadísticas del vendedor
+  const [estadisticasHoy, setEstadisticasHoy] = useState(null);
 
   useEffect(() => {
     cargarProductos();
@@ -37,6 +41,15 @@ const VendedorPanel = () => {
     try {
       const res = await api.get('/ventas/ventas-hoy');
       setHistorial(res.data);
+      
+      // Calcular estadísticas
+      const totalPedidos = res.data.length;
+      const totalVendido = res.data.reduce((sum, venta) => sum + venta.total_estimated, 0);
+      setEstadisticasHoy({
+        totalPedidos,
+        totalVendido,
+        promedio: totalPedidos > 0 ? totalVendido / totalPedidos : 0
+      });
     } catch (err) { console.error("Error al cargar historial"); }
   };
 
@@ -299,8 +312,11 @@ const VendedorPanel = () => {
         </div>
 
         <div className="hidden md:flex bg-slate-100 p-1 rounded-2xl border border-slate-200">
-          <button className="px-6 py-2 bg-white shadow-sm text-blue-600 rounded-xl font-bold flex items-center gap-2 border border-slate-100 transition-all">
+          <button onClick={() => setActiveTab('punto-venta')} className={`px-6 py-2 rounded-xl font-bold flex items-center gap-2 transition-all ${activeTab === 'punto-venta' ? 'bg-white shadow-sm text-blue-600' : 'text-slate-500'}`}>
             <ShoppingCart size={18} /> Ventas
+          </button>
+          <button onClick={() => setActiveTab('estadisticas')} className={`px-6 py-2 rounded-xl font-bold flex items-center gap-2 transition-all ${activeTab === 'estadisticas' ? 'bg-white shadow-sm text-blue-600' : 'text-slate-500'}`}>
+            <LayoutDashboard size={18} /> Hoy
           </button>
         </div>
 
@@ -320,12 +336,14 @@ const VendedorPanel = () => {
       </header>
 
       <main className="max-w-7xl mx-auto p-6 space-y-8">
-        <div>
-          <h1 className="text-4xl font-extrabold text-slate-900 tracking-tight">Punto de Venta</h1>
-          <p className="text-slate-500 font-medium">Gestiona tus pedidos de forma ágil</p>
-        </div>
+        {activeTab === 'punto-venta' ? (
+          <>
+            <div>
+              <h1 className="text-4xl font-extrabold text-slate-900 tracking-tight">Punto de Venta</h1>
+              <p className="text-slate-500 font-medium">Gestiona tus pedidos de forma ágil</p>
+            </div>
 
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
           {/* IZQUIERDA: CATÁLOGO (Col 8) */}
           <div className="lg:col-span-8 space-y-6">
             <div className="flex gap-4">
@@ -516,6 +534,86 @@ const VendedorPanel = () => {
             )}
           </div>
         </div>
+          </>
+        ) : activeTab === 'estadisticas' ? (
+          /* ESTADÍSTICAS DEL VENDEDOR */
+          <div className="space-y-6 animate-in fade-in duration-500">
+            <div>
+              <h1 className="text-4xl font-extrabold text-slate-900 tracking-tight">Tu Desempeño Hoy</h1>
+              <p className="text-slate-500 font-medium">Resumen de tus ventas del día</p>
+            </div>
+
+            {estadisticasHoy && (
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+                <div className="bg-gradient-to-br from-blue-50 to-blue-100 p-8 rounded-2xl border border-blue-200 shadow-sm">
+                  <p className="text-sm font-bold text-blue-600 uppercase tracking-wide">Pedidos Realizados</p>
+                  <p className="text-5xl font-black text-blue-900 mt-3">{estadisticasHoy.totalPedidos}</p>
+                  <p className="text-sm text-blue-700 mt-2 font-medium">transacciones completadas</p>
+                </div>
+                <div className="bg-gradient-to-br from-emerald-50 to-emerald-100 p-8 rounded-2xl border border-emerald-200 shadow-sm">
+                  <p className="text-sm font-bold text-emerald-600 uppercase tracking-wide">Total Vendido</p>
+                  <p className="text-5xl font-black text-emerald-900 mt-3">${estadisticasHoy.totalVendido?.toFixed(2) || '0.00'}</p>
+                  <p className="text-sm text-emerald-700 mt-2 font-medium">monto acumulado</p>
+                </div>
+                <div className="bg-gradient-to-br from-purple-50 to-purple-100 p-8 rounded-2xl border border-purple-200 shadow-sm">
+                  <p className="text-sm font-bold text-purple-600 uppercase tracking-wide">Promedio por Pedido</p>
+                  <p className="text-5xl font-black text-purple-900 mt-3">${estadisticasHoy.promedio?.toFixed(2) || '0.00'}</p>
+                  <p className="text-sm text-purple-700 mt-2 font-medium">valor promedio</p>
+                </div>
+              </div>
+            )}
+
+            <section className="bg-white p-8 rounded-[2rem] shadow-sm border border-slate-100">
+              <div className="flex items-center justify-between mb-6">
+                <h2 className="text-xl font-black flex items-center gap-2 text-slate-800"><Clock className="text-blue-600" /> Historial de Ventas Hoy</h2>
+                <button 
+                  onClick={cargarHistorial}
+                  className="bg-blue-600 text-white px-6 py-2 rounded-lg font-bold hover:bg-blue-700 transition-all flex items-center gap-2"
+                >
+                  <RefreshCw size={18} /> Actualizar
+                </button>
+              </div>
+
+              {historial.length === 0 ? (
+                <div className="text-center py-12 text-slate-400">
+                  <Clock size={32} className="mx-auto mb-4 opacity-50" />
+                  Sin ventas registradas hoy
+                </div>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-sm">
+                    <thead>
+                      <tr className="border-b-2 border-slate-200">
+                        <th className="text-left py-3 px-4 font-black text-slate-600">Hora</th>
+                        <th className="text-left py-3 px-4 font-black text-slate-600">Cliente</th>
+                        <th className="text-left py-3 px-4 font-black text-slate-600">Pedido</th>
+                        <th className="text-right py-3 px-4 font-black text-slate-600">Monto</th>
+                        <th className="text-left py-3 px-4 font-black text-slate-600">Estado</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {historial.map((venta) => (
+                        <tr key={venta.id} className="border-b border-slate-100 hover:bg-slate-50">
+                          <td className="py-3 px-4 font-medium text-slate-900">
+                            {new Date(venta.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                          </td>
+                          <td className="py-3 px-4 font-medium text-slate-900">{venta.client_name}</td>
+                          <td className="py-3 px-4 text-blue-600 font-bold">#{venta.id}</td>
+                          <td className="py-3 px-4 text-right font-bold text-emerald-600">${venta.total_estimated?.toFixed(2)}</td>
+                          <td className="py-3 px-4">
+                            <span className={`px-3 py-1 rounded-full text-xs font-bold ${venta.status ? 'bg-amber-100 text-amber-700' : 'bg-emerald-100 text-emerald-700'}`}>
+                              {venta.status ? '⏳ Pendiente' : '✓ Completado'}
+                            </span>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </section>
+          </div>
+        ) : null}
       </main>
     </div>
   );

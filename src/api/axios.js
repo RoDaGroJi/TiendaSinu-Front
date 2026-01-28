@@ -1,7 +1,7 @@
 import axios from 'axios';
 
 const api = axios.create({
-  baseURL: 'http://localhost:8000',
+  baseURL: import.meta.env.VITE_API_URL || 'http://localhost:8000',
 });
 
 // Interceptor de solicitudes para añadir el Token
@@ -13,15 +13,16 @@ api.interceptors.request.use((config) => {
   return config;
 });
 
-// --- EL CAMBIO ESTÁ AQUÍ ---
-// Interceptor de respuestas para manejar el error 401
+// Interceptor de respuestas para manejar errores
 api.interceptors.response.use(
-  (response) => response, // Si la respuesta es OK (200), no hace nada
+  (response) => response,
   (error) => {
     if (error.response && error.response.status === 401) {
-      // Si el servidor dice "No autenticado"
-      localStorage.removeItem('token'); // Borramos el token por si acaso
-      window.location.href = '/'; // Redirección forzosa a la raíz
+      // Token inválido o expirado
+      localStorage.removeItem('token');
+      localStorage.removeItem('role');
+      localStorage.removeItem('username');
+      window.location.href = '/login';
     }
     return Promise.reject(error);
   }
